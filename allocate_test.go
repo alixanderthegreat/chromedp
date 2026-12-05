@@ -358,8 +358,8 @@ func TestExecAllocatorFailedStartIsFinal(t *testing.T) {
 		t.Errorf("want the second action to return the first error %q, got %q", first, second)
 	}
 	cancel()
-	// The allocator waits for every browser process it started. A second
-	// start would panic here, when its process exits.
+	// The allocator waits for every browser process it started. With a
+	// second start, the program panics here, when that process exits.
 	allocCancel()
 }
 

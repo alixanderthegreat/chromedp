@@ -141,7 +141,7 @@ type Context struct {
 	// allocErr is the error of a browser start that failed. The context
 	// returns it again and does not start another browser. A browser that
 	// started and then failed still closes allocated when its process exits,
-	// and a second start would close allocated again.
+	// and a second start closes allocated again.
 	allocErr error
 	// cancelErr is the first error that the cancellation of this context met.
 	// For example, the context failed to delete the temporary user data
