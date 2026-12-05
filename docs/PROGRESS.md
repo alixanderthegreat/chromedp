@@ -5,6 +5,40 @@ crashes can resume. Update it when a piece of work starts or ends. Work that
 is known and not done goes in [`BACKLOG.md`](BACKLOG.md), and a decision goes
 in [`decisions/`](decisions/README.md).
 
+## Changes in v0.24.3
+
+These changes are in the release v0.24.3. Each one has its own test.
+
+- Fixed: the error of a failed dial in `remote` still showed the token of the address in two cases. When the address did not parse, for example with a newline at its end or a port that is not a number, the error of `url.Parse` quoted the whole address. The error of the dialer quoted the address too, as `Get "http://...?token=T"`, so redacting only the outer message was not enough. Now `NewAllocator` and `DialContext` parse the address first, and `WebSocket` gets it through `DialContext`. An address that does not parse gives its reason with no quoted text, such as `invalid port "…" after host`, because a part of a password can sit in that text. The dialer in `remote/internal/websocket` redacts at the source: its messages, and the `*url.Error` that it wraps, hold the address with no user, query or fragment, with the original `ws` or `wss` scheme. `errors.Is` and `errors.As` still find the cause. The body of a response that is not 101 is shown as the server sent it, and is not redacted. The decision `decisions/2026-12-02-rewrite-only-a-bare-address-of-a-browser.md` promises that the error hides the query. Onsi Fakhouri found the two cases and sent the fix in the discussion 1651.
+
+## Changes in v0.24.2
+
+These changes are in the release v0.24.2. Each one has its own test.
+
+- Changed: `remote.NewAllocator` asks `/json/version` only for a bare address of the debugging port of Chrome, with no query and a path of `""`, `/`, `/json` or `/json/version`. It asks over `https` for `wss`, and with no query. If the answer is not 200 OK, it uses the address as it is. It uses any other address as it is, so the complete address of a hosted service works with no option. It replaces a host name with an IP address only for `ws`, never for `wss`. The error of a failed dial no longer shows the query of the address, which can hold a token. The discussion 1650 reported the case. The decision is in `decisions/2026-12-02-rewrite-only-a-bare-address-of-a-browser.md`.
+- Removed: `remote.NoModifyURL`. No address needs it.
+
+## Changes after v0.24.0
+
+These changes are in the release v0.24.1. Each one has its own test.
+
+- Fixed: an attach to a target that exists, with `WithTargetID`, raced with the DOM events of the page. `newTarget` walked the document into the nodes of the frame on the goroutine of the caller, under the lock of the frame, while `domEvent` read the nodes on the goroutine of the target without that lock. `domEvent` now reads the nodes only under the lock. arthurdls reported it in the discussion 1649, with the fake browser that `TestAttachWhileDOMEventsArrive` uses.
+
+## Changes after v0.23.1
+
+These changes are not in a release yet. The first release that has them is v0.24.0. Each one has its own test.
+
+- Added: the context option `WithRuntimeDisabled` attaches without `Runtime.enable`, so that a page cannot tell from the console that the protocol drives it. The queries and `Poll` then run in an isolated world. `ExposeFunc` returns an error that wraps the new `ErrRuntimeDisabled`. Dušan Panić proposed it in the discussion 1647. The decision is in `decisions/2026-11-18-attach-with-the-runtime-domain-disabled.md`.
+- Fixed: a `Poll` in a frame took a read lock on `frameMu` twice, and hung when a frame event waited for the write lock between the two.
+
+## Changes after v0.22.1
+
+These changes are not in a release yet. The first release that has them is v0.23.0. Each one has its own test.
+
+- Fixed: the browser routed the detach of a target before a reply or an event that Chrome sent earlier, about half of the time. The command then returned `ErrTargetDetached`, and `Listen` missed the event. The decision is in `decisions/2026-11-05-route-the-detach-after-the-messages.md`.
+- Added: `Detached` returns a channel that closes when the browser detaches the target of the context. The decision is in `decisions/2026-11-05-export-the-detach-of-a-target.md`.
+- Added: the context option `WithListener` adds a func of `Listen` before the first command to the target, so that the func sees the events of the start of the tab. The decision is in `decisions/2026-11-05-listen-from-the-start-of-a-target.md`.
+
 ## Changes after v0.20.1
 
 These changes are not in a release yet. The first release that has them is v0.21.0.

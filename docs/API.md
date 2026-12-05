@@ -520,12 +520,11 @@ chromedp.WaitClosed(ctx)
 
 ### 15. Connect to a remote browser that needs headers
 
-A hosted browser service can need a header, such as `Authorization`, on the websocket request. `remote.WithDialHTTPHeader` sets the headers of a remote allocator, and `remote.WithConnHTTPHeader` is the same option for `remote.DialContext`. The headers go with the websocket request only. The request to `/json/version` has none, so give the allocator the full websocket address and use `remote.NoModifyURL`. The remote allocator is in the package `github.com/chromedp/chromedp/remote`.
+A hosted browser service can need a header, such as `Authorization`, on the websocket request. `remote.WithDialHTTPHeader` sets the headers of a remote allocator, and `remote.WithConnHTTPHeader` is the same option for `remote.DialContext`. The headers go with the websocket request only. The request to `/json/version`, which the allocator sends for a bare address such as `ws://127.0.0.1:9222/`, has none. Give the allocator the complete websocket address of the service. The allocator uses an address with a path or a query of its own as it is. The remote allocator is in the package `github.com/chromedp/chromedp/remote`.
 
 ```go
 header := http.Header{"Authorization": {"Bearer " + token}}
 allocCtx, cancel := remote.NewAllocator(context.Background(), wsURL,
-	remote.NoModifyURL,
 	remote.WithDialHTTPHeader(header),
 )
 defer cancel()
@@ -831,7 +830,89 @@ if err := chromedp.Do(ctx, chromedp.Navigate(ts.URL)); err != nil {
 // that arrived before the reply to the navigation are in it.
 ```
 
+The [timeline](https://github.com/chromedp/examples/tree/main/timeline) example does this for a whole page load and checks the order.
+
 Use `Events` unless you need the order. The func must return fast, must not run a command and must not call `Listen`, because the loop that reads the messages of the tab calls it. It must not panic. See the documentation of `Listen`. `ListenBrowser` is the same for the events of the browser, such as `target.TargetCreated`.
+
+### 29. Know when a tab goes away
+
+A page can close itself, or another tab can close it. `Detached` returns a channel that closes when the browser detaches the target of the context. It closes after the target handled every message that the browser sent before the detach. So a func of `Listen` saw every event of the tab, and every reply that the browser sent reached its command.
+
+```go
+ch, err := chromedp.Detached(ctx)
+if err != nil {
+	panic(err)
+}
+
+// A check that does not wait.
+select {
+case <-ch:
+	log.Print("the tab is gone")
+default:
+}
+
+// A func that runs once. It runs at once when the tab is already gone.
+go func() {
+	select {
+	case <-ch:
+		log.Print("the tab is gone")
+	case <-ctx.Done():
+	}
+}()
+```
+
+A command that waits for a reply when the tab goes away returns an error that wraps `ErrTargetDetached`. The channel does not close when the context ends first, so wait on `ctx.Done` too.
+
+`Detached` does not open a tab. It returns `ErrNoTarget` when the context has no tab yet, so call it after the first `Run`. The [contexts](https://github.com/chromedp/examples/tree/main/contexts) example closes a tab and waits for the channel.
+
+### 30. See the events of the start of a tab
+
+The first `Run` attaches the tab and sends `Runtime.enable`. Chrome answers with a `runtime.EventExecutionContextCreated` for each JavaScript context that the tab already has. `Listen` starts after the first `Run`, so it misses these events. `WithListener` adds the func before the first command, so the func sees every event of the tab. It works for a new tab and for a tab that `WithTargetID` names.
+
+```go
+var mu sync.Mutex
+contexts := map[runtime.ExecutionContextID]string{}
+tabCtx, cancel := chromedp.NewContext(ctx,
+	chromedp.WithTargetID(id),
+	chromedp.WithListener(func(ev any) {
+		// This runs in the loop of the tab. Return fast, and run no command.
+		if ev, ok := ev.(*runtime.EventExecutionContextCreated); ok {
+			mu.Lock()
+			defer mu.Unlock()
+			contexts[ev.Context.ID] = ev.Context.Origin
+		}
+	}),
+)
+defer cancel()
+
+// The first Do attaches the tab. When it returns, contexts holds every
+// context of the frames that the tab already had.
+if err := chromedp.Do(tabCtx); err != nil {
+	panic(err)
+}
+```
+
+The rules of `Listen` hold for the func. Give the option more than once to add several funcs. The [contexts](https://github.com/chromedp/examples/tree/main/contexts) example attaches to a tab with two iframes, and shows that a `Listen` call after the attach sees none of these events.
+
+### 31. Hide the protocol from the page
+
+While the Runtime domain is enabled, a page can tell that a program drives it, because Chrome prepares each argument of a console call for the protocol. `WithRuntimeDisabled` attaches without `Runtime.enable`.
+
+```go
+ctx, cancel := chromedp.NewContext(browserCtx, chromedp.WithRuntimeDisabled())
+defer cancel()
+
+// The queries run in an isolated world of each frame. It shares the DOM with
+// the page, but not its globals.
+text, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS("#title")))
+if err != nil {
+	panic(err)
+}
+// Evaluate runs in the main world of the page.
+n, err := chromedp.Run(ctx, chromedp.Evaluate[int](`window.count || 0`))
+```
+
+Chrome sends no Runtime events then. `Console` gets only the entries of the browser log, `Listen`, `Events` and `WithListener` get no Runtime events, and `ExposeFunc` returns an error that wraps `ErrRuntimeDisabled`. A predicate of `Poll` sees the DOM and not the globals of the page.
 
 ## What the new API removes
 
@@ -855,6 +936,7 @@ func Call[P, R any](ctx context.Context, cmd cdp.Command[P, R], params P) (R, er
 func CallBrowser[P, R any](ctx context.Context, cmd cdp.Command[P, R], params P) (R, error)
 func Cancel(ctx context.Context) error
 func Console(ctx context.Context) iter.Seq2[ConsoleMessage, error]
+func Detached(ctx context.Context) (<-chan struct{}, error)
 func DisableGPU(a *ExecAllocator)
 func Do(ctx context.Context, steps ...Action[Void]) error
 func EmulateLandscape(p1 *emulation.SetDeviceMetricsOverrideParams, p2 *emulation.SetTouchEmulationEnabledParams)
@@ -1017,6 +1099,8 @@ func WithDebugf(f func(string, ...any)) ContextOption
 func WithDetachOnCancel() ContextOption
 func WithErrorf(f func(string, ...any)) ContextOption
 func WithExistingBrowserContext(id cdp.BrowserContextID) ContextOption
+func WithListener(fn func(ev any)) ContextOption
+func WithRuntimeDisabled() ContextOption
 func WithLogf(f func(string, ...any)) ContextOption
 func WithNewBrowserContext(options ...CreateBrowserContextOption) ContextOption
 func WithNewWindow(newWindow bool) ContextOption
@@ -1208,6 +1292,9 @@ ErrDisabled
 ErrNotSelected
 ErrInvalidBoxModel
 ErrChannelClosed
+ErrTargetDetached
+ErrNoTarget
+ErrRuntimeDisabled
 ErrInvalidTarget
 ErrPageLoad
 ErrNoDisplay
@@ -1248,7 +1335,6 @@ The package `github.com/chromedp/chromedp/remote` holds the code that needs a we
 ```go
 var ErrInvalidMessage = errors.New("invalid websocket message")
 func NewAllocator(parent context.Context, url string, opts ...Option) (context.Context, context.CancelFunc)
-func NoModifyURL(a *Allocator)
 func WebSocket(a *chromedp.ExecAllocator)
 func WithKeepOpen() chromedp.ContextOption
 
