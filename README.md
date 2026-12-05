@@ -1,8 +1,19 @@
-# About chromedp
+<div align="center">
+  <img src="https://raw.githubusercontent.com/chromedp/logo/main/chromedp.svg" alt="chromedp logo" height="120">
+</div>
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/chromedp/logo/main/chromedp.svg" alt="chromedp logo" width="160">
-</p>
+<div align="center">
+  <a href="https://chromedp.dev" title="Documentation">Documentation</a> |
+  <a href="#installing" title="Installing">Installing</a> |
+  <a href="#usage" title="Usage">Usage</a> |
+  <a href="#more-examples" title="Examples">Examples</a> |
+  <a href="#remote-browser" title="Remote browser">Remote browser</a> |
+  <a href="#frequently-asked-questions" title="FAQ">FAQ</a> |
+  <a href="https://github.com/chromedp/chromedp/releases" title="Releases">Releases</a> |
+  <a href="#contributing" title="Contributing">Contributing</a>
+</div>
+
+<br/>
 
 Package `chromedp` drives browsers that speak the
 [Chrome DevTools Protocol][devtools-protocol] from Go. It needs no external
@@ -80,7 +91,7 @@ See the [Go reference][goref-chromedp] for the documentation and examples.
 
 ## More examples
 
-The [examples][chromedp-examples] repository has 45 programs for larger tasks.
+The [examples][chromedp-examples] repository has 46 programs for larger tasks.
 Each program is one `main.go` file. Run one with `go run`, for example
 `go run github.com/chromedp/examples/tabs@latest`. Every program takes the flag `-v`
 to print the protocol messages. Every program except `remote` takes the flag
@@ -122,6 +133,7 @@ Events and the protocol:
 
 - [eventsiter](https://github.com/chromedp/examples/tree/main/eventsiter) reads the events of a page with iterators, and waits for the network to be idle.
 - [timeline](https://github.com/chromedp/examples/tree/main/timeline) puts the events of every type in one timeline, in the order in which Chrome sent them, with `Listen`.
+- [contexts](https://github.com/chromedp/examples/tree/main/contexts) attaches to a tab that runs already and lists its JavaScript contexts, with `WithListener` and `Detached`.
 - [console](https://github.com/chromedp/examples/tree/main/console) reads the console and the uncaught exceptions of a page.
 - [dialogs](https://github.com/chromedp/examples/tree/main/dialogs) answers alert, confirm, prompt and beforeunload dialogs.
 - [popups](https://github.com/chromedp/examples/tree/main/popups) works with popups and several targets, and with browser contexts.
@@ -171,11 +183,16 @@ defer s.Stop()
 
 To draw one element and not the whole page, add
 `termcast.WithElement(chromedp.CSS("#chart"))` to the call of `termcast.Start`.
-The module `termcast` needs Go 1.25 or newer. The stream clears the terminal at
-each redraw. It holds the log lines while it
-runs, and prints them after the final frame. The type `termcast.Flags` adds the
-flags `-visible-on-terminal` and `-terminal-fps` to a program, as the programs
-in the [examples][chromedp-examples] repository have them.
+The module `termcast` needs Go 1.25 or newer. `Start` detects the graphics of
+the terminal. In kitty and Ghostty, the stream changes the picture with no
+flicker, and in other terminals it clears the terminal at each redraw. It holds
+the log lines while it runs, and prints them after the final frame.
+
+`termcast` has no flags. The program owns its flags and calls `termcast.Start`
+only when a flag asks for the stream. A nil stream is a stream that is off, so
+`defer s.Stop()` and `log.SetOutput(s.LogWriter())` work in either case. The
+programs in the [examples][chromedp-examples] repository define the flags
+`-visible-on-terminal` and `-terminal-fps` with a small helper of their own.
 
 ## Visible browser
 
@@ -218,9 +235,11 @@ defer cancel()
 title, err := chromedp.Run(ctx, chromedp.Title())
 ```
 
-A hosted service can need a header on the websocket request. Give the full
-address of the browser and the options `remote.NoModifyURL` and
-`remote.WithDialHTTPHeader`.
+With a bare address of the debugging port, such as `ws://127.0.0.1:9222/`,
+the allocator asks the port for the websocket address of the browser. A
+complete address, such as the address of a hosted service with a path or a
+query of its own, is used as it is. A hosted service can need a header on the
+websocket request. Set it with `remote.WithDialHTTPHeader`.
 
 ## Frequently Asked Questions
 

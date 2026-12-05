@@ -176,7 +176,8 @@ func BrowserEvents[E any](ctx context.Context, ev cdp.Event[E]) iter.Seq2[E, err
 // fn gets the events and nothing else, as pointers to the event types of
 // cdproto, such as *page.EventLoadEventFired. It gets no reply to a command.
 // It sees the events that arrive after Listen returns, so call Listen before
-// the action that causes the events.
+// the action that causes the events. To see the events of the start of the
+// target, such as the answer to Runtime.enable, use [WithListener].
 //
 // fn runs inside the loop that reads the messages of the tab. For this reason:
 //
@@ -208,6 +209,50 @@ func ListenBrowser(ctx context.Context, fn func(ev any)) error {
 	}
 	c.Browser.listen(ctx, eventsOnly(fn))
 	return nil
+}
+
+// Detached returns a channel that closes when the browser detaches the target
+// of the context, for example when the page closes. It returns
+// [ErrInvalidContext] when ctx is not a chromedp context. Unlike [Listen], it
+// does not open a target. It returns [ErrNoTarget] when the context has no
+// target yet, so a check never opens a tab that the program did not ask for.
+//
+// The channel closes after the target handled every message that the browser
+// sent to it before the detach. So a func of Listen saw every event of the
+// target, and every reply that the browser sent reached its command, before
+// the channel closes. A command that still waits for a reply then returns an
+// error that wraps [ErrTargetDetached].
+//
+// A detach that happened before the call gives a channel that is closed. To
+// check without a wait, use a select with a default case:
+//
+//	ch, err := chromedp.Detached(ctx)
+//	if err != nil {
+//		return err
+//	}
+//	select {
+//	case <-ch:
+//		// the tab is gone
+//	default:
+//	}
+//
+// The channel does not close when the context ends first, because the target
+// stops to read its messages then. When the context ends at about the time of
+// the detach, a func that waits can see only ctx.Done. So wait on ctx.Done too.
+//
+// Detached can run on any goroutine.
+func Detached(ctx context.Context) (<-chan struct{}, error) {
+	c := FromContext(ctx)
+	if c == nil {
+		return nil, ErrInvalidContext
+	}
+	c.targetMu.Lock()
+	t := c.Target
+	c.targetMu.Unlock()
+	if t == nil {
+		return nil, ErrNoTarget
+	}
+	return t.detached, nil
 }
 
 // eventsOnly returns a func that calls fn for each event, and skips the replies
